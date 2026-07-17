@@ -18,6 +18,147 @@ Written after the 2026-07-17 recovery session; see Git history for context.
 | Pool / platform | pool `default`, platform `l40s` (the pool default — even CPU-only workflows validate against it) |
 | Datasets bucket | `s3://osmoe-dev-a2-datasets-337964479953` |
 
+---
+
+# Student Guide — Step by Step
+
+**Do these steps in order.** You only need the **OSMO CLI** and a web browser —
+no AWS account, no `kubectl`, nothing else installed on your laptop. Setup is
+~10 minutes and you do it once.
+
+## Step 0 — What you need
+- A laptop (**macOS** or **Windows**) with a web browser.
+- Your login from the instructor: a username like `student03` and a temporary
+  password.
+- **Windows users:** you'll run the CLI inside WSL2 (Linux on Windows). Set it up
+  once in Step 1.
+
+## Step 1 — Install the OSMO CLI
+
+**macOS / Linux** — open Terminal and run:
+```bash
+curl -fsSL https://raw.githubusercontent.com/NVIDIA/OSMO/refs/heads/main/install.sh | bash
+```
+
+**Windows** — the installer is a Linux script, so use WSL2:
+1. Open **PowerShell as Administrator**, run `wsl --install`, then reboot.
+2. Launch the **Ubuntu** app, then run the same `curl … | bash` command above.
+
+**Verify:**
+```bash
+osmo --help
+```
+You should see the OSMO usage text. If you get `osmo: command not found`, close
+and reopen your terminal (the installer updates your PATH) and try again.
+
+## Step 2 — Get the class workflow files
+The submit commands below reference workflow files from the class repo. Get them:
+```bash
+git clone https://github.com/Danny024/aari_aws_nvidia_tutorials.git
+cd aari_aws_nvidia_tutorials/osmo-on-aws
+```
+(If you don't have access to the repo, ask your instructor for the
+`003-workflows/` folder and `cd` into the directory that contains it.) **Run every
+`osmo workflow submit …` command below from this `osmo-on-aws/` directory.**
+
+## Step 3 — Log in
+```bash
+osmo login https://osmo-aws-east.aariplayground.com
+```
+- The CLI prints a URL + a short code and opens your browser.
+- Sign in with your **studentNN** username and temporary password.
+- **First login only:** you'll be prompted to set your own new password.
+- When the browser confirms, return to the terminal — it prints
+  `Successfully logged in`.
+
+> If the browser shows **403 Forbidden** or won't load, **stop and tell your
+> instructor.** That's a server-side DNS/config issue, not something you did.
+
+## Step 4 — Point at the class compute pool
+```bash
+osmo profile set pool default
+```
+
+## Step 5 — Confirm you're connected
+```bash
+osmo resource list
+```
+You should see at least one node in **pool `default`, platform `l40s`** with a
+GPU. If the list is empty, the GPU node is still starting — wait a minute and
+re-run, or ask the instructor to pre-warm it.
+
+## Step 6 — Warm-up: prove the pipeline works (run these first)
+```bash
+osmo workflow submit 003-workflows/hello_world.yaml   # scheduling works (~30 s, no GPU)
+osmo workflow submit 003-workflows/gpu_test.yaml      # GPU works, runs nvidia-smi (~1-2 min)
+```
+Each submit prints a **workflow ID**. Track them:
+```bash
+osmo workflow list            # all your workflows + status
+osmo workflow logs <id>       # live logs for one workflow
+```
+Wait until both show **COMPLETED** before continuing.
+
+## Step 7 — Train your construction robot (reinforcement learning)
+Use a **unique run name** (your own name) so your files don't collide with
+classmates':
+```bash
+osmo workflow submit 003-workflows/isaaclab_pick_and_place_rl.yaml \
+  --set-string run_name=class-run-alice max_iterations=1000
+```
+This trains a Franka arm to pick up and lift a cube — the base pick-and-place
+skill — using reinforcement learning (RSL-RL PPO) in Isaac Lab, then replays the
+trained policy in Isaac Sim and records a video. Everything saves to cloud
+storage automatically.
+
+Watch it learn:
+```bash
+osmo workflow logs <workflow-id>
+```
+Look for `Learning iteration N/1000` and the reward climbing / position-error
+falling. A 1000-iteration run is roughly **10–20 minutes** on one GPU.
+
+> **Normal log lines, not errors** (ignore them): `carb.launcher.plugin …
+> Resource temporarily unavailable` during Isaac Sim startup, and `Warp CUDA
+> error: cuDeviceGetUuid` during rendering. Training and the video still succeed.
+
+## Step 8 — Watch your trained robot live (Isaac Sim)
+To see the robot move in a live 3D Isaac Sim view (no GPU needed on your laptop):
+1. Download and install the **Isaac Sim WebRTC Streaming Client** (NVIDIA
+   provides macOS and Windows builds).
+2. Launch the streaming workflow and note its `<workflow-id>`:
+   ```bash
+   osmo workflow submit 003-workflows/isaacsim_livestream.yaml
+   ```
+3. Open **two** terminals and forward the streaming ports (exact ports are in the
+   header of that YAML):
+   ```bash
+   osmo workflow port-forward <workflow-id> stream --port 47995-48012,49000-49007,49100 --connect-timeout 300
+   osmo workflow port-forward <workflow-id> stream --port 47995-48012,49000-49007 --udp --connect-timeout 300
+   ```
+4. Open the Streaming Client and connect to `localhost`.
+
+Your training outputs — the recorded **policy video** (`videos/play/…mp4`), the
+deployable **`policy.onnx`**, and TensorBoard logs — are stored in the class S3
+bucket under your `run_name`. Your instructor can share the video or a
+TensorBoard view.
+
+## Student troubleshooting
+| Symptom | What to do |
+|---|---|
+| `osmo login` → 403, or the page won't load | Server-side DNS/config — tell the instructor (not your fault). |
+| Logged in but **"Access Denied"** | Your account needs a role — tell the instructor. |
+| Submit rejected: **"no resources in platform l40s"** | No GPU node is running — ask the instructor to pre-warm one. |
+| Workflow stuck **PENDING** for minutes | A GPU node is spinning up (~2–10 min). Wait; it will run. |
+| `osmo: command not found` | Reopen your terminal (PATH update), or re-run the install command. |
+| Workflow **FAILED** immediately | Run `osmo workflow logs <id>`; if unclear, share the last ~20 lines with the instructor. |
+
+---
+
+# Instructor / Operator Playbook
+
+Everything below is for whoever runs the cluster (not the students).
+
 ## Autoscaling (Cluster Autoscaler is installed) — and its one limit
 
 As of 2026-07-17 the **Cluster Autoscaler** runs in `kube-system` (Helm release
@@ -76,11 +217,15 @@ osmo resource list
 osmo workflow submit 003-workflows/gpu_test.yaml
 ```
 
-## During class
+## Instructor smoke check (run once before students join)
+
+Walk the exact student path yourself first, so class starts on a known-good
+system. Students then follow the **Student Guide** above.
 
 ```bash
 osmo login https://osmo-aws-east.aariplayground.com          # device flow, browser
 osmo profile set pool default
+osmo resource list                                            # GPU visible in pool 'default' / 'l40s'?
 osmo workflow submit 003-workflows/hello_world.yaml           # scheduling works
 osmo workflow submit 003-workflows/gpu_test.yaml              # GPU works
 osmo workflow submit 003-workflows/isaaclab_pick_and_place_rl.yaml \
