@@ -123,20 +123,67 @@ falling. A 1000-iteration run is roughly **10–20 minutes** on one GPU.
 > error: cuDeviceGetUuid` during rendering. Training and the video still succeed.
 
 ## Step 8 — Watch your trained robot live (Isaac Sim)
-To see the robot move in a live 3D Isaac Sim view (no GPU needed on your laptop):
-1. Download and install the **Isaac Sim WebRTC Streaming Client** (NVIDIA
-   provides macOS and Windows builds).
-2. Launch the streaming workflow and note its `<workflow-id>`:
+
+This streams a live 3D Isaac Sim view to your laptop — **no GPU needed locally**.
+
+### 8a — Install the Isaac Sim WebRTC Streaming Client (one time)
+
+Download it from the **"Latest Release"** section of the Isaac Sim download page:
+<https://docs.isaacsim.omniverse.nvidia.com/latest/installation/download.html>
+(look for **"Isaac Sim WebRTC Streaming Client"** — current version ~1.0.6).
+There are native builds for **Windows, macOS, and Linux** — pick yours:
+
+**Windows** — installer is a `.exe`:
+1. Download the `.exe` from the Latest Release section and run it.
+2. Launch **Isaac Sim WebRTC Streaming Client** from the Start menu.
+3. If it later won't connect, allow the app (and `kit.exe`) through **Windows
+   Firewall** (Control Panel → System and Security → Windows Defender Firewall →
+   Allow an app). Ports it uses: **UDP 47998** and **TCP 49100**.
+
+**macOS** — a `.dmg`:
+1. Download the `.dmg`, open it, and **drag the app onto the Applications
+   folder** icon.
+2. Launch it from **Applications**.
+3. If macOS blocks it as from an "unidentified developer", go to **System
+   Settings → Privacy & Security**, scroll down, and click **Open Anyway** (or
+   right-click the app → **Open** the first time).
+
+**Linux** — an `.AppImage` (or `.deb`):
+```bash
+# AppImage
+chmod +x isaacsim-webrtc-streaming-client-*.AppImage
+sudo apt install -y libfuse2          # required on Ubuntu 22.04+
+./isaacsim-webrtc-streaming-client-*.AppImage
+# or Debian package:  sudo dpkg -i ./isaacsim-webrtc-streaming-client-*-linux-*.deb && sudo apt -f install
+```
+
+### 8b — Start the stream and connect
+
+1. Launch the streaming workflow and note its `<workflow-id>`:
    ```bash
    osmo workflow submit 003-workflows/isaacsim_livestream.yaml
    ```
-3. Open **two** terminals and forward the streaming ports (exact ports are in the
-   header of that YAML):
+2. Wait until the logs show Isaac Sim is up:
+   ```bash
+   osmo workflow logs <workflow-id>   # wait for "Isaac Sim ... Streaming App is loaded"
+   ```
+3. Open **two** terminals and forward the streaming ports (TCP in one, UDP in the
+   other — exact ports are in the header of that YAML):
    ```bash
    osmo workflow port-forward <workflow-id> stream --port 47995-48012,49000-49007,49100 --connect-timeout 300
    osmo workflow port-forward <workflow-id> stream --port 47995-48012,49000-49007 --udp --connect-timeout 300
    ```
-4. Open the Streaming Client and connect to `localhost`.
+4. Open the client, leave the server address as the default **`127.0.0.1`**, and
+   click **Connect**. (The port-forward tunnels the remote Isaac Sim to your
+   localhost, so you connect to `127.0.0.1`, not a remote IP.) It may take a few
+   seconds; if you get a blank screen, use **View → Reload** in the client.
+
+> **Windows note:** you run `osmo` and the port-forward inside WSL2, but the
+> WebRTC client is a native Windows app. WSL2 forwards TCP to Windows `localhost`
+> automatically; UDP across that boundary can be flaky. If the video won't start
+> on Windows, that's the usual cause — the instructor's macOS/Linux demo is the
+> reliable fallback, or run the streaming client inside the same WSL2 (Linux
+> AppImage) if you have a GUI there.
 
 Your training outputs — the recorded **policy video** (`videos/play/…mp4`), the
 deployable **`policy.onnx`**, and TensorBoard logs — are stored in the class S3
@@ -158,6 +205,86 @@ TensorBoard view.
 # Instructor / Operator Playbook
 
 Everything below is for whoever runs the cluster (not the students).
+
+## Instructor: full class setup checklist
+
+Do these before class. Each item links to its detailed section below.
+
+0. **Cluster access** (one time) — you need AWS credentials for account
+   `<ACCOUNT_ID>`, then:
+   ```bash
+   aws eks update-kubeconfig --name osmoe --region us-east-1
+   kubectl get nodes    # confirm you can reach the cluster
+   ```
+1. **Student accounts + passwords** — ensure `student01`–`student06` exist in the
+   `osmo` realm in group `User`, and set each a password → see *Student accounts
+   & passwords* below. Distribute credentials privately.
+2. **Repo access** — grant students read on the GitHub repo (**Settings →
+   Collaborators and teams → Add people**), or hand them the `003-workflows/`
+   folder. (The Student Guide's Step 2 has them `git clone` it.)
+3. **Pre-warm nodes** (T-60) — REQUIRED for GPU workflows → see *T-60 pre-warm*.
+4. **Verify** (T-30) → see *T-30 verify*.
+5. **Smoke check** — run the whole student path once yourself → see *Instructor
+   smoke check*.
+6. **Hand out** the Student Guide (top of this doc) + each student's credentials.
+
+## Student accounts & passwords (Keycloak)
+
+Students authenticate against Keycloak (realm `osmo`). Membership in the `User`
+group maps to the OSMO `osmo-user` role, which is what lets them submit
+workflows. `student01`–`student06` already exist in that group.
+
+### Option A — Keycloak Admin Console (click-through, easiest)
+
+1. Open **<https://<KEYCLOAK_HOST>/admin/>** and sign in to
+   the **master** realm as `admin` (the password you set when running
+   `03-deploy-keycloak.sh --admin-password …`; if you don't have it, see
+   *Recover admin access* below).
+2. Top-left **realm selector → `osmo`**.
+3. **Users →** click `studentNN` **→ Credentials tab → Set password**.
+4. Enter the password. Leave **Temporary = On** to force the student to choose
+   their own password at first login (recommended), or Off for a fixed one. Save.
+5. To **create** a missing student: **Users → Add user** (username `studentNN`,
+   Email verified On, Enabled On) → **Create → Credentials → Set password →**
+   then **Groups → Join Group → `User`**.
+
+### Option B — set all six at once via the Admin API
+
+```bash
+KC=https://<KEYCLOAK_HOST>
+read -rsp 'Keycloak admin password: ' PW; echo
+TOK=$(curl -s "$KC/realms/master/protocol/openid-connect/token" \
+  -d client_id=admin-cli -d grant_type=password -d username=admin \
+  --data-urlencode "password=$PW" | jq -r .access_token)
+for i in 01 02 03 04 05 06; do
+  U="student$i"
+  UID=$(curl -s "$KC/admin/realms/osmo/users?username=$U&exact=true" \
+        -H "Authorization: Bearer $TOK" | jq -r '.[0].id')
+  SPW=$(openssl rand -base64 12 | tr '+/' 'Aa')          # random per student
+  curl -s -X PUT "$KC/admin/realms/osmo/users/$UID/reset-password" \
+    -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+    -d "{\"type\":\"password\",\"value\":\"$SPW\",\"temporary\":true}"
+  echo "$U  $SPW"                                          # give to the student privately
+done
+```
+
+Prints `studentNN  <password>` for each. **Distribute privately** (DM/email) and
+do **not** commit these anywhere. `temporary:true` forces a reset at first login.
+
+### Recover admin access (if the Keycloak admin password is unknown)
+
+The stored k8s secret `keycloak/keycloak` does **not** match the real master-realm
+admin password (Bitnami image drift). Mint a temporary admin inside the pod:
+
+```bash
+TMPPW='ChooseAStrongTempPassword!'
+kubectl exec -n keycloak keycloak-0 -- env KC_CACHE=local \
+  KC_BOOTSTRAP_ADMIN_USERNAME=tmpadmin KC_BOOTSTRAP_ADMIN_PASSWORD="$TMPPW" \
+  /opt/bitnami/keycloak/bin/kc.sh bootstrap-admin user \
+  --username:env KC_BOOTSTRAP_ADMIN_USERNAME --password:env KC_BOOTSTRAP_ADMIN_PASSWORD
+# Log into the console (or the API above) as tmpadmin / $TMPPW, do your work,
+# then delete tmpadmin from the master realm when done.
+```
 
 ## Autoscaling (Cluster Autoscaler is installed) — and its one limit
 
