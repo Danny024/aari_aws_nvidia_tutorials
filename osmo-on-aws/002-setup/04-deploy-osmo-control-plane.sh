@@ -314,6 +314,17 @@ services:
           - s3
     # USER DATA (dataset) bucket — path-only, no credential. osmo-ctrl reaches
     # it via the osmo-workflow IRSA ServiceAccount (pod workload identity).
+    #
+    # KNOWN LIMITATION (OSMO 6.3.1): OSMO-native `outputs:`/`inputs:` URLs that
+    # target this path-only dataset bucket fail in the osmo-ctrl sidecar with
+    # "ValueError: Invalid endpoint:" — osmo-ctrl builds the boto3 S3 client
+    # with an empty endpoint_url instead of letting it default from region.
+    # The dataset schema does NOT accept an `endpoint` or `credential` field to
+    # override this (both are rejected: "Extra inputs are not permitted", which
+    # crash-loops the service ConfigMap loader). Verified against this cluster.
+    # WORKAROUND until an osmo-ctrl fix: have the task upload to S3 itself using
+    # its osmo-workflow IRSA credentials (boto3/AWS CLI) instead of `outputs:`.
+    # See 003-workflows/isaaclab_pick_and_place_rl.yaml for the pattern.
     dataset:
       default_bucket: default
       buckets:
