@@ -408,6 +408,76 @@ aws eks update-nodegroup-config --cluster-name osmoe \
 RDS + Redis stay up (state survives). DNS alias records stay valid because
 they track the ALB by name, not IP.
 
+## Bringing the cluster back from zero (startup after a park)
+
+Run this **~60 min before class** after the node groups have been parked at 0.
+Scaling the nodes back up restores the hardware, but the control plane does
+**not** fully self-heal from a cold start — so this sequence also un-sticks it and
+verifies end-to-end. Nothing was lost while parked (state is in RDS/Redis/S3).
+
+```bash
+export AWS_REGION=us-east-1
+CLUSTER=osmoe
+SYS_NG=osmoe-dev-a2-system-2026071517322656440000003b
+GPU_NG=osmoe-dev-a2-gpu-nvidia-test
+```
+
+**1. Scale the node groups back up**
+```bash
+aws eks update-nodegroup-config --cluster-name $CLUSTER --nodegroup-name $SYS_NG \
+  --scaling-config minSize=2,maxSize=4,desiredSize=3
+# GPU: one node per concurrently-training student (up to 8). REQUIRED — OSMO
+# rejects GPU submits when 0 GPU nodes exist; the autoscaler can't cover node #1.
+aws eks update-nodegroup-config --cluster-name $CLUSTER --nodegroup-name $GPU_NG \
+  --scaling-config minSize=1,maxSize=8,desiredSize=6
+```
+
+**2. Wait for the nodes to join and go Ready**
+```bash
+kubectl wait --for=condition=Ready nodes --all --timeout=600s
+kubectl get nodes -o wide
+```
+
+**3. Confirm the GPU scheduler (KAI) + GPU operator are back BEFORE restarting OSMO**
+The KAI admission webhook blocks OSMO pod creation until KAI's own pods run — a
+cold-start ordering trap. Wait for these to be all-Running first:
+```bash
+kubectl get pods -n kai-scheduler                     # all Running
+kubectl get pods -n gpu-operator | grep -v Running    # wait until nothing but Running remains
+```
+
+**4. Restart the control-plane pods (they don't self-heal from zero)**
+```bash
+kubectl rollout restart deployment  -n osmo
+kubectl rollout restart statefulset -n keycloak
+kubectl rollout restart deployment  -n osmo-operator
+kubectl rollout restart deployment  -n external-secrets
+kubectl rollout status  deployment/osmo-service       -n osmo     --timeout=300s
+kubectl rollout status  deployment/osmo-gateway-envoy -n osmo     --timeout=300s
+kubectl rollout status  statefulset/keycloak          -n keycloak --timeout=300s
+```
+
+**5. Wait for the GPU to be allocatable** (~2 min — driver is baked into the AL2023_NVIDIA AMI)
+```bash
+kubectl get nodes -l nvidia.com/gpu.present=true \
+  -o custom-columns='NODE:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu'
+# the GPU column should read 1, not <none>
+```
+
+**6. Verify end-to-end** (run from a machine on the ALB allow-list)
+```bash
+curl -s -o /dev/null -w "OSMO UI:  %{http_code}\n" https://<OSMO_HOST>/                                                    # expect 302
+curl -s -o /dev/null -w "Keycloak: %{http_code}\n" https://<KEYCLOAK_HOST>/realms/osmo/.well-known/openid-configuration   # expect 200
+osmo login https://<OSMO_HOST>
+osmo profile set pool default
+osmo resource list                                    # GPU visible under pool 'default' / platform 'l40s'
+osmo workflow submit 003-workflows/hello_world.yaml   # scheduling works
+osmo workflow submit 003-workflows/gpu_test.yaml      # GPU works
+```
+
+If OSMO pods are stuck (e.g. `FailedCreate … admission webhook "admission.kai-scheduler.svc"`),
+re-check step 3, then re-run the step-4 rollout restart. See *Gotchas* below.
+
 ## Gotchas learned the hard way
 
 - **Never hand-create A records with literal ALB IPs** — ALB IPs rotate and the
