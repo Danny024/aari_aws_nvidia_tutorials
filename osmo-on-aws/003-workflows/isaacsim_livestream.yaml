@@ -29,9 +29,13 @@ workflow:
   name: isaacsim-livestream
   resources:
     sim-resource:
-      cpu: 1
+      # Isaac Sim's render/task scheduler is CPU-bound at startup; with cpu:1 it
+      # thrashes ("carb.tasking is likely stuck") and the stream is sluggish. The
+      # l40s pool (g5.2xlarge) exposes ~6 CPU / ~29 GiB allocatable, so give it 4
+      # CPU / 16 GiB for a smooth live stream (GPU still does the rendering).
+      cpu: 4
       gpu: 1
-      memory: 8Gi
+      memory: 16Gi
       storage: 10Gi
   tasks:
   - name: stream
