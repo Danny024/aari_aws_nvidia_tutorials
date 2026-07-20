@@ -1,22 +1,27 @@
 # Class-Day Runbook — OSMO on `osmoe` (us-east-1)
 
 Operational checklist for running the robotics class against the live
-deployment (cluster `osmoe`, prefix `osmoe-dev-a2`, account 337964479953).
+deployment (cluster `osmoe`, prefix `osmoe-dev-a2`, account <ACCOUNT_ID>).
 Written after the 2026-07-17 recovery session; see Git history for context.
+
+> **Redacted for the public repo.** `<OSMO_HOST>` and `<KEYCLOAK_HOST>` stand in
+> for the OSMO and Keycloak hostnames, and `<ACCOUNT_ID>` for the AWS account
+> number. The instructor/operator has the real values; students receive the login
+> URL together with their credentials.
 
 ## Known facts about this deployment
 
 | Item | Value |
 |------|-------|
-| OSMO URL | `https://osmo-aws-east.aariplayground.com` |
-| Keycloak URL | `https://osmo-aws-east-auth.aariplayground.com` |
+| OSMO URL | `https://<OSMO_HOST>` |
+| Keycloak URL | `https://<KEYCLOAK_HOST>` |
 | Working GPU node group | `osmoe-dev-a2-gpu-nvidia-test` (**AL2023_x86_64_NVIDIA** — driver preinstalled) |
 | Broken-for-GPU node group | `osmoe-dev-a2-gpu-2026…39` (AL2023_x86_64_STANDARD — keep at 0) |
 | System node group | `osmoe-dev-a2-system-2026…3b` (m6i.xlarge) |
 | OSMO admin user | `admin` (roles `osmo-admin`, `osmo-backend`) |
 | Students | `student01`–`student06` in Keycloak group `User` → OSMO role `osmo-user` |
 | Pool / platform | pool `default`, platform `l40s` (the pool default — even CPU-only workflows validate against it) |
-| Datasets bucket | `s3://osmoe-dev-a2-datasets-337964479953` |
+| Datasets bucket | `s3://osmoe-dev-a2-datasets-<ACCOUNT_ID>` |
 
 ---
 
@@ -63,7 +68,7 @@ cd aari_aws_nvidia_tutorials/osmo-on-aws
 
 ## Step 3 — Log in
 ```bash
-osmo login https://osmo-aws-east.aariplayground.com
+osmo login https://<OSMO_HOST>
 ```
 - The CLI prints a URL + a short code and opens your browser.
 - Sign in with your **studentNN** username and temporary password.
@@ -211,7 +216,7 @@ Everything below is for whoever runs the cluster (not the students).
 Do these before class. Each item links to its detailed section below.
 
 0. **Cluster access** (one time) — you need AWS credentials for account
-   `337964479953`, then:
+   `<ACCOUNT_ID>`, then:
    ```bash
    aws eks update-kubeconfig --name osmoe --region us-east-1
    kubectl get nodes    # confirm you can reach the cluster
@@ -236,7 +241,7 @@ workflows. `student01`–`student06` already exist in that group.
 
 ### Option A — Keycloak Admin Console (click-through, easiest)
 
-1. Open **<https://osmo-aws-east-auth.aariplayground.com/admin/>** and sign in to
+1. Open **`https://<KEYCLOAK_HOST>/admin/`** and sign in to
    the **master** realm as `admin` (the password you set when running
    `03-deploy-keycloak.sh --admin-password …`; if you don't have it, see
    *Recover admin access* below).
@@ -251,7 +256,7 @@ workflows. `student01`–`student06` already exist in that group.
 ### Option B — set all six at once via the Admin API
 
 ```bash
-KC=https://osmo-aws-east-auth.aariplayground.com
+KC=https://<KEYCLOAK_HOST>
 read -rsp 'Keycloak admin password: ' PW; echo
 TOK=$(curl -s "$KC/realms/master/protocol/openid-connect/token" \
   -d client_id=admin-cli -d grant_type=password -d username=admin \
@@ -347,9 +352,9 @@ kubectl rollout restart deployment -n osmo-operator
 ```bash
 # 1. DNS must resolve to the ALBs (alias records — fixed 2026-07-17;
 #    if these ever return one bare IP again, the records were hand-edited back)
-dig +short osmo-aws-east.aariplayground.com        # expect 2+ ALB IPs
+dig +short <OSMO_HOST>        # expect 2+ ALB IPs
 # 2. Login path
-curl -s -o /dev/null -w "%{http_code}\n" https://osmo-aws-east.aariplayground.com/   # expect 302
+curl -s -o /dev/null -w "%{http_code}\n" https://<OSMO_HOST>/   # expect 302
 # 3. GPUs allocatable
 kubectl get nodes -o custom-columns='NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu'
 # 4. Pool sees the GPUs
@@ -364,7 +369,7 @@ Walk the exact student path yourself first, so class starts on a known-good
 system. Students then follow the **Student Guide** above.
 
 ```bash
-osmo login https://osmo-aws-east.aariplayground.com          # device flow, browser
+osmo login https://<OSMO_HOST>          # device flow, browser
 osmo profile set pool default
 osmo resource list                                            # GPU visible in pool 'default' / 'l40s'?
 osmo workflow submit 003-workflows/hello_world.yaml           # scheduling works
@@ -376,7 +381,7 @@ osmo workflow logs <workflow-id>                              # watch training
 
 Trained checkpoints, TensorBoard logs, the exported policy (`.pt` + `.onnx`,
 Jetson-deployable), and the policy video land in
-`s3://osmoe-dev-a2-datasets-337964479953/osmo-datasets/isaaclab-runs/<run_name>/`.
+`s3://osmoe-dev-a2-datasets-<ACCOUNT_ID>/osmo-datasets/isaaclab-runs/<run_name>/`.
 
 > **Why this workflow uploads to S3 itself (not OSMO `outputs:`).** In OSMO
 > 6.3.1 the osmo-ctrl sidecar fails to write `outputs:`/`inputs:` URLs to the
@@ -482,9 +487,9 @@ kubectl get nodes -l nvidia.com/gpu.present=true \
 
 **6. Verify end-to-end** (run from a machine on the ALB allow-list)
 ```bash
-curl -s -o /dev/null -w "OSMO UI:  %{http_code}\n" https://osmo-aws-east.aariplayground.com/                                                    # expect 302
-curl -s -o /dev/null -w "Keycloak: %{http_code}\n" https://osmo-aws-east-auth.aariplayground.com/realms/osmo/.well-known/openid-configuration   # expect 200
-osmo login https://osmo-aws-east.aariplayground.com
+curl -s -o /dev/null -w "OSMO UI:  %{http_code}\n" https://<OSMO_HOST>/                                                    # expect 302
+curl -s -o /dev/null -w "Keycloak: %{http_code}\n" https://<KEYCLOAK_HOST>/realms/osmo/.well-known/openid-configuration   # expect 200
+osmo login https://<OSMO_HOST>
 osmo profile set pool default
 osmo resource list                                    # GPU visible under pool 'default' / platform 'l40s'
 osmo workflow submit 003-workflows/hello_world.yaml   # scheduling works
