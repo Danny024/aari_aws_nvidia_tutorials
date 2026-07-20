@@ -4,6 +4,11 @@ Operational checklist for running the robotics class against the live
 deployment (cluster `osmoe`, prefix `osmoe-dev-a2`, account <ACCOUNT_ID>).
 Written after the 2026-07-17 recovery session; see Git history for context.
 
+> **Redacted for the public repo.** `<OSMO_HOST>` and `<KEYCLOAK_HOST>` stand in
+> for the OSMO and Keycloak hostnames, and `<ACCOUNT_ID>` for the AWS account
+> number. The instructor/operator has the real values; students receive the login
+> URL together with their credentials.
+
 ## Known facts about this deployment
 
 | Item | Value |
@@ -236,7 +241,7 @@ workflows. `student01`–`student06` already exist in that group.
 
 ### Option A — Keycloak Admin Console (click-through, easiest)
 
-1. Open **<https://<KEYCLOAK_HOST>/admin/>** and sign in to
+1. Open **`https://<KEYCLOAK_HOST>/admin/`** and sign in to
    the **master** realm as `admin` (the password you set when running
    `03-deploy-keycloak.sh --admin-password …`; if you don't have it, see
    *Recover admin access* below).
