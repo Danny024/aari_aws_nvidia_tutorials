@@ -13,14 +13,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# GPU Test Workflow for Nebius
-# Validates GPU availability and CUDA functionality on Nebius L40S nodes
+# GPU Test Workflow (AWS)
+# Validates GPU availability and CUDA functionality on the `l40s` platform.
+# On this AWS deployment the l40s pool is backed by g5.2xlarge (NVIDIA A10G, 24 GB).
 #
 # Submit with:
-#   osmo workflow submit workflows/osmo/gpu_test.yaml
-#
-# Or via curl (with port-forward to osmo-service:8080):
-#   curl -X POST http://localhost:8080/api/workflow -H "Content-Type: application/yaml" --data-binary @workflows/osmo/gpu_test.yaml
+#   osmo workflow submit 003-workflows/gpu_test.yaml
 
 workflow:
   name: gpu-test-aws
@@ -36,7 +34,7 @@ workflow:
     command: ["/bin/bash", "-c"]
     args:
       - |
-        echo "=== GPU Test on Nebius ==="
+        echo "=== GPU Test on AWS ==="
         echo ""
         echo "=== nvidia-smi output ==="
         nvidia-smi
