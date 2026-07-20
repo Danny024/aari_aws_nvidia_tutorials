@@ -149,7 +149,9 @@ default-values:
   # 150 iterations ≈ minutes-scale smoke run. Use 1000+ for a real policy.
   max_iterations: "150"
 
-  # Where results land. The osmo-workflow IRSA role grants read/write on this
-  # datasets bucket; the task uploads here directly with the AWS CLI.
-  storage_url: "s3://osmoe-dev-a2-datasets-<ACCOUNT_ID>/osmo-datasets/isaaclab-runs"
+  # Where results land. Set this to YOUR datasets bucket at submit time — the
+  # instructor provides it. The osmo-workflow IRSA role must have read/write on
+  # that bucket; the task uploads there directly. Override with:
+  #   --set-string storage_url=s3://<datasets-bucket>/osmo-datasets/isaaclab-runs
+  storage_url: "s3://<DATASETS_BUCKET>/osmo-datasets/isaaclab-runs"
   run_name: "pick-and-place-dryrun"

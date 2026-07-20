@@ -109,8 +109,12 @@ Use a **unique run name** (your own name) so your files don't collide with
 classmates':
 ```bash
 osmo workflow submit 003-workflows/isaaclab_pick_and_place_rl.yaml \
-  --set-string run_name=class-run-alice max_iterations=1000
+  --set-string run_name=class-run-alice max_iterations=1000 \
+    storage_url=s3://<DATASETS_BUCKET>/osmo-datasets/isaaclab-runs
 ```
+> Your instructor gives you the real `<DATASETS_BUCKET>` (the class datasets
+> bucket) — paste it into the command above.
+
 This trains a Franka arm to pick up and lift a cube — the base pick-and-place
 skill — using reinforcement learning (RSL-RL PPO) in Isaac Lab, then replays the
 trained policy in Isaac Sim and records a video. Everything saves to cloud
@@ -375,7 +379,8 @@ osmo resource list                                            # GPU visible in p
 osmo workflow submit 003-workflows/hello_world.yaml           # scheduling works
 osmo workflow submit 003-workflows/gpu_test.yaml              # GPU works
 osmo workflow submit 003-workflows/isaaclab_pick_and_place_rl.yaml \
-  --set-string max_iterations=1000 run_name=class-run-<student>
+  --set-string max_iterations=1000 run_name=class-run-<student> \
+    storage_url=s3://<DATASETS_BUCKET>/osmo-datasets/isaaclab-runs
 osmo workflow logs <workflow-id>                              # watch training
 ```
 
