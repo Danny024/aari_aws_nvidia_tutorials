@@ -319,6 +319,20 @@ aws eks update-nodegroup-config --cluster-name osmoe \
   --scaling-config minSize=0,maxSize=8,desiredSize=6
 ```
 
+> **Account quota caps GPU nodes at 2 today (verified 2026-07-20).** The account's
+> *Running On-Demand G and VT instances* quota (Service Quotas `L-DB2E81BA`) is
+> **16 vCPUs**; each `g5.2xlarge` is 8 vCPU, so **only 2 GPU nodes launch**.
+> Requesting `desiredSize=6` brings up 2 and the ASG logs `VcpuLimitExceeded` for
+> the rest (the Spot-G quota is 0, so Spot is not a fallback). So **>2 students can
+> submit, but only 2 train at once** — the extra jobs sit `PENDING` and OSMO/KAI
+> start them as GPUs free up. To lift the cap, request an increase *first* (48
+> vCPU = 6 nodes, 64 = 8) and wait for approval before class:
+> ```bash
+> aws service-quotas request-service-quota-increase \
+>   --service-code ec2 --quota-code L-DB2E81BA --desired-value 64
+> ```
+> Until then, pre-warm 2 with `--scaling-config minSize=2,maxSize=8,desiredSize=2`.
+
 Then force pod recreation if anything sits at 0 replicas (the KAI admission
 webhook blocks pod creation until its own pod is back — restart order matters):
 
@@ -428,6 +442,8 @@ aws eks update-nodegroup-config --cluster-name $CLUSTER --nodegroup-name $SYS_NG
   --scaling-config minSize=2,maxSize=4,desiredSize=3
 # GPU: one node per concurrently-training student (up to 8). REQUIRED — OSMO
 # rejects GPU submits when 0 GPU nodes exist; the autoscaler can't cover node #1.
+# NOTE: only 2 GPU nodes launch until the On-Demand G quota is raised — see the
+# "Account quota caps GPU nodes at 2" note in the T-60 section above.
 aws eks update-nodegroup-config --cluster-name $CLUSTER --nodegroup-name $GPU_NG \
   --scaling-config minSize=1,maxSize=8,desiredSize=6
 ```
