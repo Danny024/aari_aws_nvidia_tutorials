@@ -208,6 +208,7 @@ TensorBoard view.
 | Workflow stuck **PENDING** for minutes | A GPU node is spinning up (~2–10 min). Wait; it will run. |
 | `osmo: command not found` | Reopen your terminal (PATH update), or re-run the install command. |
 | Workflow **FAILED** immediately | Run `osmo workflow logs <id>`; if unclear, share the last ~20 lines with the instructor. |
+| `port-forward` → **500 "Backend default has no router"** | Server-side, not your command — tell the instructor. (Fix: restart `osmo-router` then `osmo-service`; see the cold-start section.) |
 
 ---
 
@@ -482,6 +483,22 @@ kubectl rollout status  deployment/osmo-service       -n osmo     --timeout=300s
 kubectl rollout status  deployment/osmo-gateway-envoy -n osmo     --timeout=300s
 kubectl rollout status  statefulset/keycloak          -n keycloak --timeout=300s
 ```
+
+> **Interactive router (port-forward / exec).** The `rollout restart deployment -n
+> osmo` above bounces `osmo-router` and `osmo-service` together, and the router can
+> fail to register against backend `default`. Then `osmo workflow port-forward`
+> (the livestream demo, Step 8) returns `500 "Backend default has no router!"` even
+> though workflows schedule and run fine. Fix by restarting the router **first**,
+> then the service, so the service re-discovers it:
+> ```bash
+> kubectl rollout restart deploy/osmo-router  -n osmo
+> kubectl rollout status  deploy/osmo-router  -n osmo --timeout=180s
+> kubectl rollout restart deploy/osmo-service -n osmo
+> kubectl rollout status  deploy/osmo-service -n osmo --timeout=240s
+> ```
+> Verified 2026-07-21. Quick check: `osmo workflow port-forward <any-finished-wf>
+> stream --port 49100 --connect-timeout 5` should return `410 "not running"`
+> (router lookup passed), not the 500.
 
 **5. Wait for the GPU to be allocatable** (~2 min — driver is baked into the AL2023_NVIDIA AMI)
 ```bash
