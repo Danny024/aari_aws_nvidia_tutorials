@@ -555,6 +555,10 @@ checkov --directory 001-iac --framework terraform
 > For the full, verified teardown procedure — including the ALB/ENI drain wait
 > that prevents a stuck `terraform destroy`, and post-destroy manual cleanup —
 > see **[docs/TEARDOWN.md](docs/TEARDOWN.md)**. The steps below are a short summary.
+>
+> To bring a deployment **back** after a network-layer/compute teardown (recreate
+> the NAT gateway, scale node groups up, restore GPU scheduling) without a full
+> rebuild, see **[docs/REBUILD.md](docs/REBUILD.md)**.
 
 ```bash
 cd 002-setup/cleanup
